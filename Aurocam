@@ -1,0 +1,141 @@
+auracam/
+ ├── pubspec.yaml
+ ├── lib/
+ │    ├── main.dart
+ │    ├── camera/
+ │    │    └── camera_screen.dart
+ │    └── utils/
+ │         └── gallery_saver.dart
+ └── android/
+pubspec.yaml
+name: auracam
+description: AI Smart Camera
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.1.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  camera: ^0.11.0
+  flutter_riverpod: ^2.5.1
+  path_provider: ^2.1.2
+  intl: ^0.19.0
+
+flutter:
+  uses-material-design: true
+lib/main.dart
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'camera/camera_screen.dart';
+
+void main() {
+  runApp(const ProviderScope(child: AuraCamApp()));
+}
+
+class AuraCamApp extends StatelessWidget {
+  const AuraCamApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: const CameraScreen(),
+    );
+  }
+}
+lib/camera/camera_screen.dart
+import 'dart:io';
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../utils/gallery_saver.dart';
+
+final cameraProvider =
+    StateNotifierProvider<CameraNotifier, CameraController?>(
+        (ref) => CameraNotifier());
+
+class CameraNotifier extends StateNotifier<CameraController?> {
+  CameraNotifier() : super(null) {
+    init();
+  }
+
+  Future<void> init() async {
+    final cams = await availableCameras();
+    final cam = cams.first;
+    final controller =
+        CameraController(cam, ResolutionPreset.high, enableAudio: false);
+    await controller.initialize();
+    state = controller;
+  }
+
+  Future<File?> shoot() async {
+    if (state == null) return null;
+    final file = await state!.takePicture();
+    return File(file.path);
+  }
+}
+
+class CameraScreen extends ConsumerWidget {
+  const CameraScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cam = ref.watch(cameraProvider);
+
+    if (cam == null) {
+      return const Scaffold(
+          body: Center(child: CircularProgressIndicator()));
+    }
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          CameraPreview(cam),
+          Positioned(
+            bottom: 40,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: GestureDetector(
+                onTap: () async {
+                  final file =
+                      await ref.read(cameraProvider.notifier).shoot();
+                  if (file != null) {
+                    await saveToGallery(file);
+                  }
+                },
+                child: Container(
+                  width: 75,
+                  height: 75,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 4)),
+                ),
+              ),
+            ),
+          )
+        ],
+      ),
+    );
+  }
+}
+lib/utils/gallery_saver.dart
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:intl/intl.dart';
+
+Future<void> saveToGallery(File file) async {
+  final dir = await getExternalStorageDirectory();
+  final folder = Directory('${dir!.path}/AuraCam');
+
+  if (!folder.existsSync()) {
+    folder.createSync(recursive: true);
+  }
+
+  final time = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+  final path = '${folder.path}/IMG_$time.jpg';
+  await file.copy(path);
+}
